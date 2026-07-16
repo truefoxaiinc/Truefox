@@ -17,6 +17,7 @@ dependencies = [
   "redis>=5.2,<6",
   "sqlalchemy[asyncio]>=2.0.36,<3",
   "uvicorn[standard]>=0.34,<1",
+  "uuid6>=2024.7.10,<2026",
 ]
 
 [dependency-groups]
@@ -37,7 +38,13 @@ packages = ["app"]
 addopts = "-ra --strict-markers --strict-config"
 asyncio_mode = "auto"
 testpaths = ["tests"]
-markers = ["integration: requires local Docker Compose dependencies"]
+markers = [
+  "architecture: validates module and security boundaries",
+  "contract: validates generated API contracts",
+  "integration: requires local Docker Compose dependencies",
+  "performance: validates representative query plans",
+  "security: validates PostgreSQL tenant isolation",
+]
 
 [tool.ruff]
 target-version = "py312"

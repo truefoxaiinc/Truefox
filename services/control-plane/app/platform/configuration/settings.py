@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     DATABASE_URL: SecretStr = Field(
         default=SecretStr("postgresql+asyncpg://truefox:local-only@localhost:5432/truefox")
     )
+    MIGRATION_DATABASE_URL: SecretStr | None = None
     REDIS_URL: SecretStr = Field(default=SecretStr("redis://localhost:6379/0"))
     S3_ENDPOINT: str = "http://localhost:9000"
     S3_ACCESS_KEY: SecretStr = Field(default=SecretStr("truefox-local"))
@@ -33,7 +34,13 @@ class Settings(BaseSettings):
         if self.APP_ENV == "production":
             if self.DEBUG:
                 raise ValueError("DEBUG must be disabled in production")
-            forbidden = {"local-only", "local-development-only", "truefox-local", "changeme"}
+            forbidden = {
+                "local-only",
+                "local-app-postgres-only",
+                "local-development-only",
+                "truefox-local",
+                "changeme",
+            }
             secrets = (
                 self.DATABASE_URL.get_secret_value(),
                 self.REDIS_URL.get_secret_value(),

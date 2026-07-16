@@ -4,7 +4,7 @@ BACKEND := services/control-plane
 UV_CACHE_DIR ?= $(abspath $(BACKEND)/.uv-cache)
 export UV_CACHE_DIR
 
-.PHONY: bootstrap up down logs test test-unit test-integration lint format typecheck check migrate migration reset-local
+.PHONY: bootstrap up down logs test test-unit test-integration lint format typecheck check migrate migration openapi reset-local
 bootstrap:
 	@test -f .env || cp .env.example .env
 	cd $(BACKEND) && $(UV) sync --frozen
@@ -35,5 +35,7 @@ migrate:
 migration:
 	@test -n "$(name)" || (echo 'Usage: make migration name="description"' && exit 1)
 	cd $(BACKEND) && $(UV) run alembic revision --autogenerate -m "$(name)"
+openapi:
+	cd $(BACKEND) && $(UV) run python scripts/generate_openapi.py
 reset-local:
 	$(COMPOSE) down --volumes --remove-orphans

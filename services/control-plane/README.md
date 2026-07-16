@@ -4,8 +4,10 @@
 
 `create_app()` is the application factory. Its lifespan owns database, Redis, and S3 clients;
 imports never connect to infrastructure. Alembic exclusively owns schema changes. PostgreSQL is
-the source of truth, while Redis is explicitly non-durable. Module directories are bounded
-contexts reserved for later prompts and are intentionally empty.
+the source of truth, while Redis is explicitly non-durable. Prompt 2 adds global identities,
+organizations, memberships, transactional audit/outbox records, and forced PostgreSQL RLS. It
+does not implement authentication; protected routes return 401 unless tests or Prompt 3 provide a
+Principal.
 
 ## Environment reference
 
@@ -20,6 +22,7 @@ contexts reserved for later prompts and are intentionally empty.
 | `DOCS_ENABLED` | No | `false`; explicit production docs opt-in |
 | `DEPENDENCY_TIMEOUT_SECONDS` | No | `3.0`; per-dependency readiness deadline |
 | `DATABASE_URL` | Yes | SQLAlchemy async PostgreSQL URL |
+| `MIGRATION_DATABASE_URL` | Yes | Privileged Alembic-only URL; never used by API repositories |
 | `REDIS_URL` | Yes | Redis URL; never durable business storage |
 | `S3_ENDPOINT` | Yes | Absolute MinIO/S3 HTTP(S) endpoint |
 | `S3_ACCESS_KEY` | Yes | Secret-masked access key |
@@ -59,6 +62,13 @@ uv run mypy app tests
 
 Review lock changes like source changes. Container base and service images should additionally be
 pinned by digest in deployment-specific production manifests.
+
+## Prompt 2 database security
+
+The API uses fixed non-superuser role `truefox_app`; configure its password with
+`POSTGRES_APP_PASSWORD`. The role is `NOBYPASSRLS`. The bootstrap PostgreSQL user is reserved for
+Alembic and administration. Generate the deterministic API contract with `make openapi`; contract
+tests fail if [control-plane.json](../../contracts/openapi/control-plane.json) drifts.
 
 ## Troubleshooting
 

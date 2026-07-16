@@ -1,9 +1,9 @@
 # TrueFox AI Security Intelligence Platform
 
-This repository currently contains the production-oriented backend foundation for the TrueFox
-control plane. It is a Python 3.12 FastAPI modular monolith backed by PostgreSQL, with Redis as
-non-durable infrastructure and private MinIO object storage. Prompt 1 intentionally contains no
-business entities, authentication, queues, or ingestion behavior.
+This repository contains the production-oriented TrueFox control-plane foundation and Prompt 2
+identity/tenancy layer. It is a Python 3.12 FastAPI modular monolith backed by PostgreSQL, with
+Redis as non-durable infrastructure and private MinIO object storage. Authentication, roles,
+cameras, ingestion, alerts, queues, and later business modules remain intentionally absent.
 
 ## Quick start (Linux/macOS)
 

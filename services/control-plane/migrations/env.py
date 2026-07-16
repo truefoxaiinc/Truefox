@@ -11,7 +11,9 @@ from app.platform.database.base import Base
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
-config.set_main_option("sqlalchemy.url", get_settings().DATABASE_URL.get_secret_value())
+settings = get_settings()
+migration_url = settings.MIGRATION_DATABASE_URL or settings.DATABASE_URL
+config.set_main_option("sqlalchemy.url", migration_url.get_secret_value())
 target_metadata = Base.metadata
 
 

@@ -13,6 +13,7 @@ from app.api.errors import (
 )
 from app.api.middleware.correlation import CorrelationIdMiddleware
 from app.api.routers import health_router
+from app.modules.tenancy.api import router as organization_router
 from app.platform.configuration import Settings, get_settings
 from app.platform.database import Database
 from app.platform.messaging import RedisClient
@@ -24,10 +25,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     configured = settings or get_settings()
     database_url = configured.DATABASE_URL.get_secret_value()
     redis_url = configured.REDIS_URL.get_secret_value()
+    migration_url = (
+        configured.MIGRATION_DATABASE_URL.get_secret_value()
+        if configured.MIGRATION_DATABASE_URL
+        else ""
+    )
     sensitive_values = (
         database_url,
+        migration_url,
         redis_url,
         urlparse(database_url).password or "",
+        urlparse(migration_url).password or "",
         urlparse(redis_url).password or "",
         configured.S3_ACCESS_KEY.get_secret_value(),
         configured.S3_SECRET_KEY.get_secret_value(),
@@ -71,6 +79,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(Exception, unexpected_error_handler)
     app.include_router(health_router)
+    app.include_router(organization_router, prefix=configured.API_PREFIX)
     return app
 
 
