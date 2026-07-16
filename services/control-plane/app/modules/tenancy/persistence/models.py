@@ -29,7 +29,8 @@ class OrganizationModel(Base):
         CheckConstraint("btrim(name) <> ''", name="name_not_blank"),
         CheckConstraint("status IN ('active', 'suspended', 'closed')", name="status_valid"),
         CheckConstraint(
-            "(status = 'suspended' AND suspended_at IS NOT NULL) OR status <> 'suspended'",
+            "(status = 'active' AND suspended_at IS NULL) OR "
+            "(status = 'suspended' AND suspended_at IS NOT NULL) OR status = 'closed'",
             name="suspended_timestamp_consistent",
         ),
         CheckConstraint("version >= 1", name="version_positive"),
@@ -54,16 +55,14 @@ class MembershipModel(Base):
             "status IN ('pending', 'active', 'suspended', 'revoked')", name="status_valid"
         ),
         CheckConstraint(
-            "(status = 'active' AND activated_at IS NOT NULL) OR status <> 'active'",
-            name="activated_timestamp_consistent",
-        ),
-        CheckConstraint(
-            "(status = 'suspended' AND suspended_at IS NOT NULL) OR status <> 'suspended'",
-            name="suspended_timestamp_consistent",
-        ),
-        CheckConstraint(
-            "(status = 'revoked' AND revoked_at IS NOT NULL) OR status <> 'revoked'",
-            name="revoked_timestamp_consistent",
+            "(status = 'pending' AND activated_at IS NULL "
+            "AND suspended_at IS NULL AND revoked_at IS NULL) OR "
+            "(status = 'active' AND activated_at IS NOT NULL "
+            "AND suspended_at IS NULL AND revoked_at IS NULL) OR "
+            "(status = 'suspended' AND activated_at IS NOT NULL "
+            "AND suspended_at IS NOT NULL AND revoked_at IS NULL) OR "
+            "(status = 'revoked' AND revoked_at IS NOT NULL)",
+            name="lifecycle_timestamps_consistent",
         ),
         CheckConstraint("version >= 1", name="version_positive"),
         Index("ix_tenancy_memberships_user_status", "user_id", "status"),

@@ -1,4 +1,3 @@
-from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -8,6 +7,7 @@ from app.modules.identity.domain.entities import UserIdentity
 from app.modules.identity.domain.errors import IdentityConflictError, IdentityInactiveError
 from app.modules.identity.persistence.repository import IdentityRepository
 from app.platform.messaging.outbox.recorder import record_outbox
+from app.platform.tenancy.context import apply_platform_context
 
 
 class IdentityService:
@@ -17,7 +17,7 @@ class IdentityService:
     async def create_or_link(self, command: CreateOrLinkIdentity) -> UserIdentity:
         try:
             async with self.session.begin():
-                await self._enable_platform_operation()
+                await apply_platform_context(self.session)
                 repository = IdentityRepository(self.session)
                 issuer, subject = command.issuer.strip(), command.subject.strip()
                 existing = await repository.get_by_external_identity(issuer, subject)
@@ -53,7 +53,7 @@ class IdentityService:
 
     async def disable(self, command: DisableIdentity) -> UserIdentity:
         async with self.session.begin():
-            await self._enable_platform_operation()
+            await apply_platform_context(self.session, command.actor_user_id)
             repository = IdentityRepository(self.session)
             identity = await repository.get_by_id(command.user_id)
             if identity is None:
@@ -81,9 +81,3 @@ class IdentityService:
                 state={"status": disabled.status.value},
             )
             return disabled
-
-    async def _enable_platform_operation(self) -> None:
-        await self.session.execute(
-            text("SELECT set_config('app.platform_operation', :enabled, true)"),
-            {"enabled": "true"},
-        )

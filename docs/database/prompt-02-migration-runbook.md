@@ -4,9 +4,11 @@
 
 1. Confirm `prompt-01-pass` is the deployment baseline and the working release has one Alembic head.
 2. Back up PostgreSQL and verify restore procedures.
-3. Confirm fixed role `truefox_app` exists as `NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS`.
+3. Confirm fixed role `truefox_app` exists as
+   `NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS`.
 4. Configure `MIGRATION_DATABASE_URL` separately from the API `DATABASE_URL`.
-5. Run `uv lock --check`, static checks, migration round-trip, and cross-tenant security tests.
+5. Configure a high-entropy `RLS_CONTEXT_SECRET` separately from both database passwords.
+6. Run `uv lock --check`, static checks, migration round-trip, and cross-tenant security tests.
 
 ## Upgrade
 
@@ -17,8 +19,9 @@ docker compose exec -T control-plane alembic heads
 ```
 
 The migration creates four schemas, five tables, constraints/indexes, least-privilege grants, a
-controlled principal-organization query function, and forced RLS policies. It is safe before
-customer data because the new tables are empty and no existing table is rewritten.
+controlled principal-organization query function, forced RLS policies, and signed-context
+hardening. Migration `0003` rewrites no customer rows but validates existing lifecycle timestamp
+constraints; invalid legacy rows must be corrected before deployment.
 
 ## Verification SQL
 
@@ -32,9 +35,9 @@ SELECT schemaname, tablename, policyname FROM pg_policies
 WHERE schemaname IN ('identity','tenancy','audit','messaging');
 ```
 
-As `truefox_app`, verify an unscoped tenant query returns zero rows, then set transaction-local
-context and verify only the selected tenant is visible. Commit and confirm the setting is absent on
-pooled reuse.
+As `truefox_app`, verify unscoped and unsigned forged-context queries return zero rows. Use the
+application context API to establish signed transaction-local context and verify only the selected
+tenant is visible. Commit and confirm all settings are absent on pooled reuse.
 
 ## Rollback and forward-fix policy
 

@@ -24,7 +24,7 @@ from app.modules.tenancy.persistence.repository import TenantRepository
 from app.platform.identity import Principal
 from app.platform.messaging.outbox.recorder import record_outbox
 from app.platform.tenancy import TenantContext
-from app.platform.tenancy.context import apply_tenant_context
+from app.platform.tenancy.context import apply_platform_context
 from tests.fixtures.database import admin_database_url, application_settings
 
 
@@ -310,7 +310,7 @@ async def test_business_audit_and_outbox_roll_back_together(clean_database: None
     async with factory() as session:
         with pytest.raises(RuntimeError, match="force rollback"):
             async with session.begin():
-                await apply_tenant_context(session, context)
+                await apply_platform_context(session)
                 session.add(
                     OrganizationModel(
                         id=organization.id,

@@ -17,6 +17,7 @@ and use the real non-superuser PostgreSQL application role.
 | Default authentication behavior | `test_default_principal_dependency_returns_problem_401` |
 | Admin create, 201, Location, conflict, correlation | `test_platform_admin_creates_organization_with_location_and_correlation`; `test_duplicate_slug_returns_stable_problem_409`; `test_prompt2_organization_api_with_real_postgresql` |
 | Unknown fields, bounded limit, safe cursor | `test_unknown_create_fields_are_rejected`; `test_pagination_limit_is_bounded`; `test_malformed_cursor_returns_stable_problem` |
+| Oversized cursor rejected before decoding | `test_oversized_cursor_is_rejected_before_decoding` |
 | Privacy-preserving inaccessible tenant response | `test_inaccessible_organization_uses_privacy_preserving_404` |
 | Principal list/get/current-membership API | `test_prompt2_organization_api_with_real_postgresql` |
 | RLS own read and omitted-WHERE defence | `test_tenant_a_reads_only_own_organization_through_orm_and_unscoped_sql` |
@@ -24,6 +25,10 @@ and use the real non-superuser PostgreSQL application role.
 | Missing context, transaction cleanup, pooled reuse | `test_omitted_context_returns_no_tenant_rows`; `test_tenant_context_does_not_leak_through_pool_reuse` |
 | Concurrent tenant isolation | `test_concurrent_tenant_transactions_remain_isolated` |
 | Application role cannot bypass forced RLS | `test_application_role_has_no_rls_bypass_and_all_sensitive_tables_force_rls` |
+| Forged/tampered context and malformed settings fail closed | `test_forged_or_tampered_session_context_fails_closed` |
+| Runtime DDL/role/key access denied; audit/outbox append-only | `test_runtime_role_lacks_ddl_role_and_security_key_privileges`; `test_runtime_role_cannot_enumerate_identity_or_mutate_append_only_records` |
+| Rollback/exception pool cleanup | `test_context_clears_after_rollback_and_exception` |
+| Database lifecycle consistency | `test_database_rejects_inconsistent_lifecycle_timestamps` |
 | Suspended organization policy and platform-admin visibility | `test_suspended_organization_denies_member_but_remains_visible_to_platform_admin` |
 | Migration upgrade/downgrade/re-upgrade and one head | `test_prompt2_migration_upgrade_downgrade_reupgrade_and_single_head` |
 | OpenAPI deterministic drift and route allowlist | `test_committed_openapi_matches_generated_application_contract`; `test_openapi_exposes_only_intended_prompt2_operations` |

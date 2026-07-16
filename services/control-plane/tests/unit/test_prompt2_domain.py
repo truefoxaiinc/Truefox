@@ -4,9 +4,10 @@ import pytest
 
 from app.modules.identity.domain.entities import UserIdentity, normalize_email
 from app.modules.identity.domain.enums import UserStatus
+from app.modules.tenancy.application.queries import decode_cursor
 from app.modules.tenancy.domain.entities import Membership, Organization, normalize_slug
 from app.modules.tenancy.domain.enums import MembershipStatus
-from app.modules.tenancy.domain.errors import InvalidMembershipTransitionError
+from app.modules.tenancy.domain.errors import InvalidCursorError, InvalidMembershipTransitionError
 from app.platform.identifiers import new_uuid7
 
 
@@ -58,6 +59,11 @@ def test_revoked_membership_cannot_reactivate() -> None:
     revoked = Membership.create_active(new_uuid7(), new_uuid7()).revoke()
     with pytest.raises(InvalidMembershipTransitionError):
         revoked.activate()
+
+
+def test_oversized_cursor_is_rejected_before_decoding() -> None:
+    with pytest.raises(InvalidCursorError):
+        decode_cursor("A" * 10_000)
 
 
 def test_pending_membership_cannot_be_suspended() -> None:

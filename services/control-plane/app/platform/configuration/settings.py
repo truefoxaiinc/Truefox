@@ -22,6 +22,7 @@ class Settings(BaseSettings):
         default=SecretStr("postgresql+asyncpg://truefox:local-only@localhost:5432/truefox")
     )
     MIGRATION_DATABASE_URL: SecretStr | None = None
+    RLS_CONTEXT_SECRET: SecretStr = Field(default=SecretStr("local-rls-context-development-only"))
     REDIS_URL: SecretStr = Field(default=SecretStr("redis://localhost:6379/0"))
     S3_ENDPOINT: str = "http://localhost:9000"
     S3_ACCESS_KEY: SecretStr = Field(default=SecretStr("truefox-local"))
@@ -46,6 +47,7 @@ class Settings(BaseSettings):
                 self.REDIS_URL.get_secret_value(),
                 self.S3_ACCESS_KEY.get_secret_value(),
                 self.S3_SECRET_KEY.get_secret_value(),
+                self.RLS_CONTEXT_SECRET.get_secret_value(),
             )
             if any(not value or any(marker in value for marker in forbidden) for value in secrets):
                 raise ValueError(

@@ -1,6 +1,5 @@
 from uuid import UUID
 
-from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,6 +19,7 @@ from app.modules.tenancy.persistence.repository import PrincipalOrganizationQuer
 from app.platform.identity import Principal
 from app.platform.messaging.outbox.recorder import record_outbox
 from app.platform.tenancy import TenantContext
+from app.platform.tenancy.context import apply_platform_context
 
 
 class OrganizationService:
@@ -33,8 +33,8 @@ class OrganizationService:
         context = TenantContext(organization.id, command.principal.user_id, command.correlation_id)
         try:
             async with self.session.begin():
+                await apply_platform_context(self.session, command.principal.user_id)
                 repository = TenantRepository(self.session, context)
-                await repository.prepare()
                 identity = await IdentityRepository(self.session).get_by_id(
                     command.principal.user_id
                 )
@@ -90,7 +90,10 @@ class OrganizationService:
         context = TenantContext(organization_id, principal.user_id, principal.correlation_id)
         async with self.session.begin():
             repository = TenantRepository(self.session, context)
-            await repository.prepare()
+            if principal.is_platform_admin:
+                await apply_platform_context(self.session, principal.user_id)
+            else:
+                await repository.prepare()
             identity = await IdentityRepository(self.session).get_by_id(principal.user_id)
             organization = await repository.get_organization()
             membership = await repository.get_principal_membership()
@@ -130,7 +133,7 @@ class OrganizationService:
             async with self.session.begin():
                 repository = TenantRepository(self.session, command.context)
                 await repository.prepare()
-                await self._enable_platform_operation()
+                await apply_platform_context(self.session, command.context.principal_user_id)
                 identity = await IdentityRepository(self.session).get_by_id(command.target_user_id)
                 if identity is None:
                     raise TenantAccessDeniedError("target identity not found")
@@ -243,10 +246,4 @@ class OrganizationService:
             aggregate_id=membership.id,
             correlation_id=correlation_id,
             state={"user_id": str(membership.user_id), "status": membership.status.value},
-        )
-
-    async def _enable_platform_operation(self) -> None:
-        await self.session.execute(
-            text("SELECT set_config('app.platform_operation', :enabled, true)"),
-            {"enabled": "true"},
         )

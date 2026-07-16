@@ -14,6 +14,7 @@ if config.config_file_name is not None:
 settings = get_settings()
 migration_url = settings.MIGRATION_DATABASE_URL or settings.DATABASE_URL
 config.set_main_option("sqlalchemy.url", migration_url.get_secret_value())
+config.attributes["rls_context_secret"] = settings.RLS_CONTEXT_SECRET.get_secret_value()
 target_metadata = Base.metadata
 
 

@@ -15,7 +15,7 @@ from app.modules.tenancy.persistence.mappings import (
 )
 from app.modules.tenancy.persistence.models import MembershipModel, OrganizationModel
 from app.platform.tenancy import TenantContext
-from app.platform.tenancy.context import apply_tenant_context
+from app.platform.tenancy.context import apply_principal_context, apply_tenant_context
 
 
 class TenantRepository:
@@ -100,9 +100,10 @@ class PrincipalOrganizationQuery:
     async def list_active(
         self, user_id: UUID, after_id: UUID | None, limit: int
     ) -> list[Organization]:
+        await apply_principal_context(self.session, user_id)
         rows = await self.session.execute(
-            text("SELECT * FROM tenancy.list_principal_organizations(:user_id, :after_id, :limit)"),
-            {"user_id": user_id, "after_id": after_id, "limit": limit},
+            text("SELECT * FROM tenancy.list_principal_organizations(:after_id, :limit)"),
+            {"after_id": after_id, "limit": limit},
         )
         return [organization_row_to_domain(row._mapping) for row in rows]
 

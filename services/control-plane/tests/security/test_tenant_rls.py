@@ -177,10 +177,20 @@ async def test_tenant_a_cannot_insert_update_or_delete_tenant_b(
                 text("UPDATE tenancy.organizations SET name='blocked' WHERE id=:id"),
                 {"id": seeded_tenants.organization_b},
             )
-            await session.execute(
-                text("DELETE FROM tenancy.organizations WHERE id=:id"),
-                {"id": seeded_tenants.organization_b},
-            )
+        with pytest.raises(DBAPIError):
+            async with session.begin():
+                await apply_tenant_context(
+                    session,
+                    TenantContext(
+                        seeded_tenants.organization_a,
+                        seeded_tenants.user_a,
+                        "rls-delete",
+                    ),
+                )
+                await session.execute(
+                    text("DELETE FROM tenancy.organizations WHERE id=:id"),
+                    {"id": seeded_tenants.organization_b},
+                )
     await engine.dispose()
     admin = create_async_engine(admin_database_url())
     async with admin.connect() as connection:
@@ -325,3 +335,226 @@ async def test_suspended_organization_denies_member_but_remains_visible_to_platf
     await engine.dispose()
     assert suspended.status.value == "suspended"
     assert visible.id == seeded_tenants.organization_a
+
+
+@pytest.mark.integration
+@pytest.mark.security
+@pytest.mark.asyncio
+async def test_forged_or_tampered_session_context_fails_closed(
+    seeded_tenants: SeededTenants,
+) -> None:
+    engine = app_engine(pool_size=1)
+    factory = async_sessionmaker(engine)
+    async with factory() as session, session.begin():
+        for name, value in (
+            ("app.current_user_id", str(seeded_tenants.user_b)),
+            ("app.current_organization_id", str(seeded_tenants.organization_b)),
+            ("app.platform_operation", "true"),
+            ("app.context_signature", "attacker-controlled"),
+        ):
+            await session.execute(
+                text("SELECT set_config(:name, :value, true)"),
+                {"name": name, "value": value},
+            )
+        assert await session.scalar(text("SELECT count(*) FROM identity.users")) == 0
+        assert await session.scalar(text("SELECT count(*) FROM tenancy.organizations")) == 0
+        rows = (
+            await session.execute(
+                text("SELECT * FROM tenancy.list_principal_organizations(NULL, 100)")
+            )
+        ).all()
+        assert rows == []
+
+    async with factory() as session, session.begin():
+        await apply_tenant_context(
+            session,
+            TenantContext(seeded_tenants.organization_a, seeded_tenants.user_a, "tamper"),
+        )
+        assert await session.scalar(text("SELECT count(*) FROM tenancy.organizations")) == 1
+        await session.execute(
+            text("SELECT set_config('app.current_organization_id', :organization_id, true)"),
+            {"organization_id": str(seeded_tenants.organization_b)},
+        )
+        assert await session.scalar(text("SELECT count(*) FROM tenancy.organizations")) == 0
+
+    async with factory() as session, session.begin():
+        await session.execute(text("SELECT set_config('app.current_user_id', 'not-a-uuid', true)"))
+        assert await session.scalar(text("SELECT count(*) FROM identity.users")) == 0
+        assert await session.scalar(text("SELECT count(*) FROM tenancy.organizations")) == 0
+    await engine.dispose()
+
+
+@pytest.mark.integration
+@pytest.mark.security
+@pytest.mark.asyncio
+async def test_runtime_role_cannot_enumerate_identity_or_mutate_append_only_records(
+    seeded_tenants: SeededTenants,
+) -> None:
+    admin = create_async_engine(admin_database_url())
+    audit_id, outbox_id = new_uuid7(), new_uuid7()
+    async with admin.begin() as connection:
+        await connection.execute(
+            text(
+                "INSERT INTO audit.audit_records "
+                "(id,organization_id,action,resource_type,correlation_id,occurred_at,metadata) "
+                "VALUES (:id,:organization,'review.seed','organization','review',now(),'{}')"
+            ),
+            {"id": audit_id, "organization": seeded_tenants.organization_a},
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO messaging.outbox_messages "
+                "(id,organization_id,event_type,aggregate_type,aggregate_id,payload,"
+                "occurred_at,created_at) "
+                "VALUES (:id,:organization,'review.seed.v1','organization',"
+                ":organization,'{}',now(),now())"
+            ),
+            {"id": outbox_id, "organization": seeded_tenants.organization_a},
+        )
+    await admin.dispose()
+
+    engine = app_engine()
+    factory = async_sessionmaker(engine)
+    async with factory() as session, session.begin():
+        await apply_tenant_context(
+            session,
+            TenantContext(seeded_tenants.organization_a, seeded_tenants.user_a, "append-only"),
+        )
+        identities = [
+            tuple(row)
+            for row in (await session.execute(text("SELECT id,email FROM identity.users"))).all()
+        ]
+        assert identities == [(seeded_tenants.user_a, None)]
+
+    for statement in (
+        "UPDATE audit.audit_records SET action='tampered' WHERE id=:id",
+        "DELETE FROM audit.audit_records WHERE id=:id",
+        "UPDATE messaging.outbox_messages SET attempt_count=99 WHERE id=:id",
+        "DELETE FROM messaging.outbox_messages WHERE id=:id",
+    ):
+        async with factory() as session:
+            with pytest.raises(DBAPIError):
+                async with session.begin():
+                    await apply_tenant_context(
+                        session,
+                        TenantContext(
+                            seeded_tenants.organization_a,
+                            seeded_tenants.user_a,
+                            "append-only",
+                        ),
+                    )
+                    await session.execute(
+                        text(statement),
+                        {"id": audit_id if "audit." in statement else outbox_id},
+                    )
+    await engine.dispose()
+
+    admin = create_async_engine(admin_database_url())
+    async with admin.connect() as connection:
+        action = await connection.scalar(
+            text("SELECT action FROM audit.audit_records WHERE id=:id"), {"id": audit_id}
+        )
+        attempts = await connection.scalar(
+            text("SELECT attempt_count FROM messaging.outbox_messages WHERE id=:id"),
+            {"id": outbox_id},
+        )
+    await admin.dispose()
+    assert (action, attempts) == ("review.seed", 0)
+
+
+@pytest.mark.integration
+@pytest.mark.security
+@pytest.mark.asyncio
+async def test_runtime_role_lacks_ddl_role_and_security_key_privileges() -> None:
+    engine = app_engine()
+    async with engine.connect() as connection:
+        evidence = (
+            await connection.execute(
+                text(
+                    "SELECT "
+                    "has_schema_privilege(current_user,'tenancy','CREATE'), "
+                    "has_table_privilege(current_user,'security.rls_context_key','SELECT'), "
+                    "pg_has_role(current_user,'truefox','MEMBER')"
+                )
+            )
+        ).one()
+    assert tuple(evidence) == (False, False, False)
+
+    for statement in (
+        "ALTER TABLE tenancy.organizations DISABLE ROW LEVEL SECURITY",
+        "CREATE TABLE tenancy.attacker_table(id integer)",
+        "SET ROLE truefox",
+        "SELECT key_hex FROM security.rls_context_key",
+    ):
+        async with engine.connect() as connection:
+            with pytest.raises(DBAPIError):
+                await connection.execute(text(statement))
+    await engine.dispose()
+
+
+@pytest.mark.integration
+@pytest.mark.security
+@pytest.mark.asyncio
+async def test_context_clears_after_rollback_and_exception(
+    seeded_tenants: SeededTenants,
+) -> None:
+    engine = app_engine(pool_size=1)
+    factory = async_sessionmaker(engine)
+    async with factory() as session:
+        transaction = await session.begin()
+        await apply_tenant_context(
+            session,
+            TenantContext(seeded_tenants.organization_a, seeded_tenants.user_a, "rollback"),
+        )
+        assert await session.scalar(text("SELECT count(*) FROM tenancy.organizations")) == 1
+        await transaction.rollback()
+    async with factory() as session, session.begin():
+        assert await session.scalar(text("SELECT count(*) FROM tenancy.organizations")) == 0
+
+    with pytest.raises(RuntimeError, match="review exception"):
+        async with factory() as session, session.begin():
+            await apply_tenant_context(
+                session,
+                TenantContext(
+                    seeded_tenants.organization_a,
+                    seeded_tenants.user_a,
+                    "exception",
+                ),
+            )
+            raise RuntimeError("review exception")
+    async with factory() as session, session.begin():
+        assert await session.scalar(text("SELECT count(*) FROM tenancy.organizations")) == 0
+        assert await session.scalar(
+            text("SELECT current_setting('app.context_signature', true)")
+        ) in (None, "")
+    await engine.dispose()
+
+
+@pytest.mark.integration
+@pytest.mark.security
+@pytest.mark.asyncio
+async def test_database_rejects_inconsistent_lifecycle_timestamps(
+    seeded_tenants: SeededTenants,
+) -> None:
+    admin = create_async_engine(admin_database_url())
+    statements = (
+        (
+            "UPDATE identity.users SET disabled_at=now() WHERE id=:id",
+            seeded_tenants.user_a,
+        ),
+        (
+            "UPDATE tenancy.organizations SET suspended_at=now() WHERE id=:id",
+            seeded_tenants.organization_a,
+        ),
+        (
+            "UPDATE tenancy.memberships SET status='pending' WHERE id=:id",
+            seeded_tenants.membership_a,
+        ),
+    )
+    for statement, identifier in statements:
+        async with admin.connect() as connection:
+            transaction = await connection.begin()
+            with pytest.raises(DBAPIError):
+                await connection.execute(text(statement), {"id": identifier})
+            await transaction.rollback()
+    await admin.dispose()

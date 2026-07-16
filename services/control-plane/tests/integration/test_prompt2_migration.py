@@ -20,6 +20,17 @@ async def recreate_test_database() -> None:
     engine = create_async_engine(admin_url, isolation_level="AUTOCOMMIT")
     async with engine.connect() as connection:
         await connection.execute(
+            text(
+                "DO $block$ BEGIN "
+                "IF NOT EXISTS ("
+                "SELECT 1 FROM pg_roles WHERE rolname='truefox_security_owner'"
+                ") THEN "
+                "CREATE ROLE truefox_security_owner NOLOGIN NOSUPERUSER "
+                "NOCREATEDB NOCREATEROLE NOINHERIT BYPASSRLS; "
+                "END IF; END $block$"
+            )
+        )
+        await connection.execute(
             text("DROP DATABASE IF EXISTS truefox_prompt2_migration_test WITH (FORCE)")
         )
         await connection.execute(text("CREATE DATABASE truefox_prompt2_migration_test"))
@@ -50,7 +61,7 @@ def test_prompt2_migration_upgrade_downgrade_reupgrade_and_single_head(
     get_settings.cache_clear()
     config = Config(str(Path(__file__).parents[2] / "alembic.ini"))
     script = ScriptDirectory.from_config(config)
-    assert list(script.get_heads()) == ["0002_identity_tenancy_rls"]
+    assert list(script.get_heads()) == ["0003_signed_rls_context"]
     try:
         command.upgrade(config, "head")
         command.downgrade(config, "0001_initial_empty")

@@ -16,7 +16,8 @@ class UserModel(Base):
         CheckConstraint("btrim(subject) <> ''", name="subject_not_blank"),
         CheckConstraint("status IN ('active', 'disabled', 'deleted')", name="status_valid"),
         CheckConstraint(
-            "(status = 'disabled' AND disabled_at IS NOT NULL) OR status <> 'disabled'",
+            "(status = 'active' AND disabled_at IS NULL) OR "
+            "(status = 'disabled' AND disabled_at IS NOT NULL) OR status = 'deleted'",
             name="disabled_timestamp_consistent",
         ),
         CheckConstraint("version >= 1", name="version_positive"),

@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 
@@ -28,3 +29,14 @@ def test_openapi_exposes_only_intended_prompt2_operations() -> None:
     assert set(paths["/api/v1/organizations"]) == {"get", "post"}
     assert set(paths["/api/v1/organizations/{organization_id}"]) == {"get"}
     assert set(paths["/api/v1/organizations/{organization_id}/membership"]) == {"get"}
+
+
+@pytest.mark.contract
+def test_openapi_generation_is_byte_deterministic() -> None:
+    first = json.dumps(
+        create_app(Settings(APP_ENV="test")).openapi(), indent=2, sort_keys=True
+    ).encode()
+    second = json.dumps(
+        create_app(Settings(APP_ENV="test")).openapi(), indent=2, sort_keys=True
+    ).encode()
+    assert hashlib.sha256(first).digest() == hashlib.sha256(second).digest()
